@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using AiUsageHud.Core;
 using AiUsageHud.Core.Config;
+using AiUsageHud.Core.Memory;
 using AiUsageHud.Core.Models;
 using AiUsageHud.Core.TokenTracking;
 using AiUsageHud.Presentation.Platform;
@@ -50,6 +51,13 @@ public sealed partial class MainViewModel : ObservableObject
 
     /// <summary>Guards against overlapping refresh cycles when one runs past the timer interval.</summary>
     private bool _refreshing;
+
+    /// <summary>
+    /// Whether the main window is on screen. The token/dashboard sections are only visible
+    /// then, so while the app idles in the tray we skip scanning transcripts altogether and
+    /// only poll the (tiny) quota endpoints that feed the tray icon.
+    /// </summary>
+    private bool _windowVisible;
 
     [ObservableProperty] private ObservableCollection<VendorTabViewModel> _tabs = [];
     [ObservableProperty] private int _selectedIndex;
@@ -127,6 +135,25 @@ public sealed partial class MainViewModel : ObservableObject
         {
             _refreshing = false;
         }
+
+        if (!_windowVisible) MemoryTrimmer.Trim();
+    }
+
+    /// <summary>Called by the head when the main window is shown or hidden.</summary>
+    public void SetWindowVisible(bool visible)
+    {
+        if (_windowVisible == visible) return;
+        _windowVisible = visible;
+
+        if (visible) _ = RefreshDetailsAsync();
+        else MemoryTrimmer.Trim();
+    }
+
+    /// <summary>Re-read the local token / dashboard sections only (no network).</summary>
+    private async Task RefreshDetailsAsync()
+    {
+        foreach (var tab in Tabs.ToList())
+            await AttachTokensAsync(tab);
     }
 
     [RelayCommand]
@@ -147,6 +174,7 @@ public sealed partial class MainViewModel : ObservableObject
     /// </summary>
     private async Task AttachTokensAsync(VendorTabViewModel tab)
     {
+        if (!_windowVisible) return;
         try
         {
             switch (tab.Vendor)

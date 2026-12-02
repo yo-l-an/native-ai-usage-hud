@@ -146,6 +146,13 @@ public partial class MainWindow : Window
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
+
+        if (change.Property == IsVisibleProperty)
+        {
+            (DataContext as Presentation.ViewModels.MainViewModel)?.SetWindowVisible(IsVisible);
+            return;
+        }
+
         if (change.Property != WindowStateProperty) return;
 
         if (WindowState == WindowState.Maximized)

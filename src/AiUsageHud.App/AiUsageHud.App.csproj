@@ -22,12 +22,24 @@
     <PublishAot>true</PublishAot>
   </PropertyGroup>
 
+  <!-- Resting-footprint tuning for an always-on tray app. Workstation, non-concurrent GC: no
+       background GC thread and a single small heap. ConserveMemory makes the GC compact more
+       eagerly. Applies to run/publish alike (these are runtime config knobs). -->
+  <PropertyGroup>
+    <ServerGarbageCollector>false</ServerGarbageCollector>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+  </PropertyGroup>
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="5" />
+  </ItemGroup>
+
   <!-- Size/perf switches applied only to RID-targeted publishes (e.g. `-r win-x64`), so a
        bare `dotnet publish -c Release -r win-x64` yields the optimized AOT binary with no
        extra -p: flags. Guarded by RuntimeIdentifier so plain `dotnet run` / Debug keep
        stack traces, debugger support and the host culture. InvariantGlobalization drops
        ICU (formatting uses the invariant culture in the published app). -->
   <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <OptimizationPreference>Size</OptimizationPreference>
     <TrimMode>full</TrimMode>
     <InvariantGlobalization>true</InvariantGlobalization>
     <DebuggerSupport>false</DebuggerSupport>
