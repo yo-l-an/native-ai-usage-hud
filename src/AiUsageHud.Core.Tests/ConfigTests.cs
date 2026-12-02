@@ -66,10 +66,10 @@ public class ConfigTests
         var c = AppConfig.Parse("""
             [antigravity]
             enabled = false
-            language_server_address = "http://127.0.0.1:9090"
+            agy_path = "C:/tools/agy.exe"
             """);
         Assert.False(c.IsEnabled(VendorId.Antigravity));
-        Assert.Equal("http://127.0.0.1:9090", c.Antigravity.LanguageServerAddress);
+        Assert.Equal("C:/tools/agy.exe", c.Antigravity.AgyPath);
     }
 
     [Fact]

@@ -30,12 +30,13 @@ endpoints, so there is no separate in-app login.
 > every theme previews instantly with color swatches and the whole window recolors on
 > the fly, so the HUD blends into whatever editor/terminal/desktop you're working in.
 
-Supported vendors:
+Supported vendors (Antigravity is read through the `agy` CLI — see [Antigravity](#antigravity)):
 
 - Anthropic Claude
 - OpenAI Codex / ChatGPT
 - GitHub Copilot
 - Google Gemini (Gemini CLI / Code Assist)
+- Google Antigravity (5-hour and weekly quotas via `agy usage --json`)
 
 ## Screenshots
 
@@ -154,6 +155,14 @@ compile-time default in `App.axaml`), which the generator also emits:
 ```powershell
 pwsh tools/Generate-Palettes.ps1            # PaletteColors.cs + Avalonia OneDark.axaml
 ```
+
+## Antigravity
+
+Quota comes from `agy usage --json`: the HUD runs the CLI as a short-lived child process (no
+resident process, no local-server discovery, no token handling) at most every 5 minutes, and
+caches the result. The executable is looked up in `%LOCALAPPDATA%\agy\bin`, then `PATH`; override
+with `[antigravity] agy_path = "..."` in `config.toml`. Sign in once by running `agy`. The
+activity heatmap is read from `~/.gemini/antigravity-cli/brain` and needs no CLI.
 
 ## Paths
 

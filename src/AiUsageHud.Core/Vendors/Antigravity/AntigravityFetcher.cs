@@ -1,36 +1,35 @@
+using System.Diagnostics;
 using System.Text;
 using AiUsageHud.Core.Abstractions;
 using AiUsageHud.Core.Caching;
 using AiUsageHud.Core.Errors;
-using AiUsageHud.Core.Http;
 using AiUsageHud.Core.Models;
 
 namespace AiUsageHud.Core.Vendors.Antigravity;
 
 /// <summary>
-/// Fetches Antigravity usage snapshots from a local language server. Probes running
-/// Antigravity 2.0 / agy / IDE instances on dynamic loopback ports, resolves the active
-/// session via <c>GetUserStatus</c>, and reads quota from <c>RetrieveUserQuotaSummary</c>.
+/// Fetches Antigravity quota by running <c>agy usage --json</c> — a short-lived child process, so
+/// nothing stays resident between refreshes and no local-server discovery or token is needed.
+/// The result is cached (see <see cref="DefaultTtl"/>) so the 60-second HUD tick rarely spawns it.
 /// </summary>
 public sealed class AntigravityFetcher : IVendorFetcher
 {
-    private const string QuotaRpc = "exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary";
-    private const string StatusRpc = "exa.language_server_pb.LanguageServerService/GetUserStatus";
+    /// <summary>Quota moves slowly (5h / weekly windows); poll the CLI far less than the other vendors.</summary>
+    public static readonly TimeSpan DefaultTtl = TimeSpan.FromMinutes(5);
 
-    private static readonly TimeSpan HttpTimeout = TimeSpan.FromSeconds(5);
-    private static readonly TimeSpan LockTimeout = TimeSpan.FromSeconds(15);
+    private const int MaxOutputBytes = 1024 * 1024;
+    private static readonly TimeSpan RunTimeout = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan LockTimeout = TimeSpan.FromSeconds(30);
 
-    private readonly HttpClient _client;
     private readonly Cache _cache;
     private readonly TimeSpan _ttl;
-    private readonly string? _lsAddressOverride;
+    private readonly string? _agyPathOverride;
 
-    public AntigravityFetcher(HttpClient client, Cache cache, TimeSpan ttl, string? lsAddressOverride = null)
+    public AntigravityFetcher(Cache cache, TimeSpan ttl, string? agyPathOverride = null)
     {
-        _client = client;
         _cache = cache;
         _ttl = ttl;
-        _lsAddressOverride = string.IsNullOrWhiteSpace(lsAddressOverride) ? null : lsAddressOverride;
+        _agyPathOverride = string.IsNullOrWhiteSpace(agyPathOverride) ? null : agyPathOverride;
     }
 
     public VendorId Id => VendorId.Antigravity;
@@ -40,235 +39,135 @@ public sealed class AntigravityFetcher : IVendorFetcher
         _cache.EnsureDir();
         using var _lock = _cache.AcquireLock(LockTimeout);
 
-        // Resolve active local session first
-        Session? session = null;
-        AppException? sessionError = null;
-        try
-        {
-            session = await OpenSessionAsync(ct);
-        }
-        catch (AppException ex)
-        {
-            sessionError = ex;
-        }
-
-        // Fast path: fresh cache
         var fresh = _cache.FreshPayload(_ttl);
         if (fresh is not null)
         {
-            try
-            {
-                var cached = AntigravityCacheDto.Deserialize(fresh);
-                // If we resolved a session and the account matches (or cached has account), reuse
-                if (session is null || string.IsNullOrEmpty(session.Account) ||
-                    string.IsNullOrEmpty(cached.Account) || session.Account == cached.Account)
-                {
-                    return ReuseCache(fresh, stale: false);
-                }
-            }
-            catch
-            {
-                // corrupted cache, proceed to live fetch
-            }
-        }
-
-        if (session is null)
-        {
-            if (sessionError is HttpStatusException httpEx)
-            {
-                _cache.MarkStale();
-                _cache.WriteLastError(httpEx.Status, httpEx.Body);
-                return FallbackToCache((httpEx.Status, httpEx.Body));
-            }
-            if (sessionError is AppException appEx && appEx.IsTransient)
-            {
-                return FallbackToCacheSilent();
-            }
-            if (sessionError is not null)
-            {
-                _cache.MarkStale();
-                _cache.WriteLastError(0, sessionError.Message);
-                return FallbackToCache((0, sessionError.Message));
-            }
-
-            throw new CredentialsException(
-                "Antigravity: no local server found. Quota is only served while Antigravity is running — open the Antigravity app, or an interactive `agy` session, or point ANTIGRAVITY_LS_ADDRESS at a host:port.");
+            try { return Reuse(fresh, stale: false); }
+            catch { /* corrupt cache: fall through to a live run */ }
         }
 
         try
         {
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            cts.CancelAfter(HttpTimeout);
-
-            var quotaBytes = await PostRpcAsync(session.Base, session.Csrf, QuotaRpc, cts.Token);
-            var snap = AntigravityQuotaResponse.Parse(quotaBytes).ToSnapshot(session.Plan, session.Account);
-
+            var json = await RunAgyUsageAsync(ResolveAgy(_agyPathOverride), ct);
+            var snap = AntigravityQuotaResponse.Parse(json).ToSnapshot();
             _cache.WritePayload(AntigravityCacheDto.Serialize(snap));
             return new VendorOutcome(snap, false, null, TimeSpan.Zero);
         }
-        catch (HttpStatusException e)
+        catch (CredentialsException)
         {
-            _cache.MarkStale();
-            _cache.WriteLastError(e.Status, e.Body);
-            return FallbackToCache((e.Status, e.Body));
-        }
-        catch (AppException e) when (e.IsTransient)
-        {
-            return FallbackToCacheSilent();
-        }
-        catch (OperationCanceledException)
-        {
-            return FallbackToCacheSilent();
+            throw; // agy missing / not signed in: nothing useful to fall back on
         }
         catch (AppException e)
         {
             _cache.MarkStale();
             _cache.WriteLastError(0, e.Message);
-            return FallbackToCache((0, e.Message));
+            var bytes = _cache.FallbackPayload(Cache.MaxStale) ?? throw e;
+            return Reuse(bytes, stale: true) with { LastError = (0, e.Message) };
         }
     }
 
-    private sealed record Session(string Base, string? Csrf, string Plan, string Account);
+    private VendorOutcome Reuse(byte[] bytes, bool stale) =>
+        new(AntigravityCacheDto.Deserialize(bytes), stale, _cache.ReadLastError(), _cache.PayloadAge());
 
-    private async Task<Session> OpenSessionAsync(CancellationToken ct)
+    /// <summary>
+    /// Absolute path of the <c>agy</c> executable. Resolved here rather than left to the OS so a
+    /// stray <c>agy.exe</c> in the working directory can never be picked up.
+    /// </summary>
+    public static string ResolveAgy(string? overridePath = null, string? pathEnv = null, string? localAppData = null)
     {
-        var bases = AntigravityDiscovery.CandidateBases(_lsAddressOverride);
-        if (bases.Count == 0)
+        if (overridePath is not null)
         {
-            throw new CredentialsException(
-                "Antigravity: no local server found. Quota is only served while Antigravity is running — open the Antigravity app, or an interactive `agy` session, or point ANTIGRAVITY_LS_ADDRESS at a host:port.");
+            if (File.Exists(overridePath)) return Path.GetFullPath(overridePath);
+            throw new CredentialsException($"Antigravity: agy_path '{overridePath}' does not exist.");
         }
 
-        var errors = new List<AppException>();
-        foreach (var baseUrl in bases)
+        var exe = OperatingSystem.IsWindows() ? "agy.exe" : "agy";
+        var dirs = new List<string>();
+        var la = localAppData ?? Environment.GetEnvironmentVariable("LOCALAPPDATA");
+        if (!string.IsNullOrEmpty(la)) dirs.Add(Path.Combine(la, "agy", "bin"));
+        dirs.AddRange((pathEnv ?? Environment.GetEnvironmentVariable("PATH") ?? "")
+            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries));
+
+        foreach (var dir in dirs)
         {
             try
             {
-                using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                cts.CancelAfter(HttpTimeout);
-
-                var csrf = await FetchCsrfAsync(baseUrl, cts.Token);
-                var statusBytes = await PostRpcAsync(baseUrl, csrf, StatusRpc, cts.Token);
-                var status = AntigravityUserStatusResponse.Parse(statusBytes);
-
-                return new Session(baseUrl, csrf, status.PlanLabel(), status.AccountKey());
+                if (!Path.IsPathRooted(dir)) continue;
+                var candidate = Path.Combine(dir.Trim().Trim('"'), exe);
+                if (File.Exists(candidate)) return candidate;
             }
-            catch (AppException e)
-            {
-                errors.Add(e);
-            }
-            catch (OperationCanceledException)
-            {
-                errors.Add(new TransportException($"antigravity: timeout probing {baseUrl}"));
-            }
+            catch { /* malformed PATH entry */ }
         }
 
-        throw SelectProbeError(errors);
+        throw new CredentialsException(
+            "Antigravity: the `agy` CLI was not found. Install it (or set [antigravity] agy_path in config.toml) and sign in once with `agy`.");
     }
 
-    private static AppException SelectProbeError(List<AppException> errors)
+    private static async Task<byte[]> RunAgyUsageAsync(string agyPath, CancellationToken ct)
     {
-        AppException? actionable = null;
-        AppException? last = null;
-        AppException? echo = null;
-
-        foreach (var e in errors)
+        var psi = new ProcessStartInfo(agyPath)
         {
-            if (actionable is null && isActionable(e))
-                actionable = e;
-            else if (isTlsEcho(e))
-                echo = e;
-            else
-                last = e;
-        }
-
-        return actionable ?? last ?? echo ?? new OtherException("antigravity: no local server answered GetUserStatus");
-
-        static bool isActionable(AppException e) =>
-            e is HttpStatusException { Status: 401 or 403 };
-
-        static bool isTlsEcho(AppException e) =>
-            e is HttpStatusException { Status: 400, Body: var b } && b.Contains("HTTP request to an HTTPS server", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private async Task<string?> FetchCsrfAsync(string baseUrl, CancellationToken ct)
-    {
-        try
-        {
-            using var req = new HttpRequestMessage(HttpMethod.Get, baseUrl);
-            using var resp = await _client.SendAsync(req, ct);
-            if (!resp.IsSuccessStatusCode) return null;
-
-            var bytes = await CappedBody.ReadAsync(resp.Content, ct);
-            var html = Encoding.UTF8.GetString(bytes);
-
-            const string tokenPrefix = "csrfToken\":\"";
-            var idx = html.IndexOf(tokenPrefix, StringComparison.Ordinal);
-            if (idx < 0) return null;
-
-            var start = idx + tokenPrefix.Length;
-            var end = html.IndexOf('"', start);
-            if (end > start)
-            {
-                var token = html[start..end];
-                return token.Length > 0 ? token : null;
-            }
-        }
-        catch
-        {
-            // best effort
-        }
-
-        return null;
-    }
-
-    private async Task<byte[]> PostRpcAsync(string baseUrl, string? csrf, string rpc, CancellationToken ct)
-    {
-        using var req = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/{rpc}")
-        {
-            Content = new StringContent("{}", Encoding.UTF8, "application/json"),
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            RedirectStandardInput = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            StandardOutputEncoding = Encoding.UTF8,
         };
+        psi.ArgumentList.Add("usage");
+        psi.ArgumentList.Add("--json");
 
-        if (!string.IsNullOrEmpty(csrf))
+        using var proc = new Process { StartInfo = psi };
+        try { proc.Start(); }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
-            req.Headers.TryAddWithoutValidation("x-codeium-csrf-token", csrf);
+            throw new CredentialsException($"Antigravity: cannot start agy: {e.Message}");
         }
 
-        HttpResponseMessage resp;
+        proc.StandardInput.Close(); // never wait on a prompt
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(RunTimeout);
+
+        var stderrTask = DrainAsync(proc.StandardError.BaseStream, 16 * 1024, cts.Token);
         try
         {
-            resp = await _client.SendAsync(req, ct);
+            var stdout = await DrainAsync(proc.StandardOutput.BaseStream, MaxOutputBytes, cts.Token);
+            await proc.WaitForExitAsync(cts.Token);
+
+            if (proc.ExitCode != 0)
+            {
+                var err = Encoding.UTF8.GetString(await stderrTask).Trim();
+                throw new OtherException($"Antigravity: agy usage exited with {proc.ExitCode}" +
+                    (err.Length > 0 ? $": {Truncate(err, 200)}" : ""));
+            }
+            return stdout;
         }
-        catch (HttpRequestException e)
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            throw new TransportException(e.Message);
+            throw new TransportException("Antigravity: agy usage timed out");
         }
-
-        var bytes = await CappedBody.ReadAsync(resp.Content, ct);
-        if (resp.IsSuccessStatusCode) return bytes;
-
-        var body = Encoding.UTF8.GetString(bytes);
-        if (body.Length > 200) body = body[..200];
-        throw new HttpStatusException((int)resp.StatusCode, body);
+        finally
+        {
+            if (!proc.HasExited)
+            {
+                try { proc.Kill(entireProcessTree: true); } catch { /* already gone */ }
+            }
+        }
     }
 
-    private VendorOutcome ReuseCache(byte[] bytes, bool stale)
+    /// <summary>Read a stream to the end, refusing to buffer more than <paramref name="max"/> bytes.</summary>
+    private static async Task<byte[]> DrainAsync(Stream stream, int max, CancellationToken ct)
     {
-        var snap = AntigravityCacheDto.Deserialize(bytes);
-        return new VendorOutcome(snap, stale, _cache.ReadLastError(), _cache.PayloadAge());
+        using var ms = new MemoryStream();
+        var buf = new byte[8192];
+        int n;
+        while ((n = await stream.ReadAsync(buf, ct)) > 0)
+        {
+            if (ms.Length + n > max) throw new SchemaException($"antigravity: agy output exceeds {max} bytes");
+            ms.Write(buf, 0, n);
+        }
+        return ms.ToArray();
     }
 
-    private VendorOutcome FallbackToCache((int, string) lastError)
-    {
-        var bytes = _cache.FallbackPayload(Cache.MaxStale) ?? throw new OtherException("antigravity: no usable cache");
-        var outcome = ReuseCache(bytes, true);
-        return outcome with { LastError = lastError };
-    }
-
-    private VendorOutcome FallbackToCacheSilent()
-    {
-        var bytes = _cache.FallbackPayload(Cache.MaxStale)
-            ?? throw new TransportException("antigravity: no cache and local server unreachable");
-        return ReuseCache(bytes, true);
-    }
+    private static string Truncate(string s, int n) => s.Length <= n ? s : s[..n];
 }

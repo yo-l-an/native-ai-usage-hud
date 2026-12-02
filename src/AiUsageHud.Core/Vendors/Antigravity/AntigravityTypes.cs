@@ -1,6 +1,4 @@
 using System.Globalization;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using AiUsageHud.Core.Errors;
@@ -9,92 +7,44 @@ using AiUsageHud.Core.Models;
 
 namespace AiUsageHud.Core.Vendors.Antigravity;
 
-// ---- GetUserStatus wire types ----
-
-public sealed class AntigravityUserTier
-{
-    [JsonPropertyName("name")] public string? Name { get; set; }
-    [JsonPropertyName("description")] public string? Description { get; set; }
-}
-
-public sealed class AntigravityPlanInfo
-{
-    [JsonPropertyName("planName")] public string? PlanName { get; set; }
-}
-
-public sealed class AntigravityPlanStatus
-{
-    [JsonPropertyName("planInfo")] public AntigravityPlanInfo? PlanInfo { get; set; }
-}
-
-public sealed class AntigravityUserStatusBlock
-{
-    [JsonPropertyName("email")] public string? Email { get; set; }
-    [JsonPropertyName("userTier")] public AntigravityUserTier? UserTier { get; set; }
-    [JsonPropertyName("planStatus")] public AntigravityPlanStatus? PlanStatus { get; set; }
-}
-
-public sealed class AntigravityUserStatusResponse
-{
-    [JsonPropertyName("userStatus")] public AntigravityUserStatusBlock? UserStatus { get; set; }
-
-    public static AntigravityUserStatusResponse Parse(byte[] bytes) =>
-        JsonSerializer.Deserialize(bytes, AppJsonContext.Default.AntigravityUserStatusResponse) ?? new();
-
-    public string PlanLabel()
-    {
-        var tier = UserStatus?.UserTier?.Name;
-        if (string.IsNullOrWhiteSpace(tier))
-            tier = UserStatus?.UserTier?.Description;
-        if (string.IsNullOrWhiteSpace(tier))
-            tier = UserStatus?.PlanStatus?.PlanInfo?.PlanName;
-
-        return !string.IsNullOrWhiteSpace(tier) ? tier : "Antigravity";
-    }
-
-    public string AccountKey()
-    {
-        var email = UserStatus?.Email?.Trim();
-        if (string.IsNullOrEmpty(email)) return "acct:unknown";
-
-        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(email));
-        var hex = Convert.ToHexString(hash, 0, 8).ToLowerInvariant();
-        return $"acct:{hex}";
-    }
-}
-
-// ---- RetrieveUserQuotaSummary wire types ----
+// ---- `agy usage --json` wire types ----
 
 public sealed class AntigravityBucket
 {
-    [JsonPropertyName("bucketId")] public string? BucketId { get; set; }
+    [JsonPropertyName("id")] public string? BucketId { get; set; }
     [JsonPropertyName("window")] public string? Window { get; set; }
-    [JsonPropertyName("remainingFraction")] public double? RemainingFraction { get; set; }
-    [JsonPropertyName("resetTime")] public string? ResetTime { get; set; }
+    [JsonPropertyName("remaining_fraction")] public double? RemainingFraction { get; set; }
+    [JsonPropertyName("reset_time")] public string? ResetTime { get; set; }
 }
 
 public sealed class AntigravityGroup
 {
-    [JsonPropertyName("displayName")] public string? DisplayName { get; set; }
+    [JsonPropertyName("name")] public string? DisplayName { get; set; }
     [JsonPropertyName("buckets")] public List<AntigravityBucket>? Buckets { get; set; }
 }
 
-public sealed class AntigravityQuotaEnvelope
+public sealed class AntigravityUsageData
 {
     [JsonPropertyName("groups")] public List<AntigravityGroup>? Groups { get; set; }
 }
 
+public sealed class AntigravityUsageCommand
+{
+    [JsonPropertyName("data")] public AntigravityUsageData? Data { get; set; }
+}
+
+/// <summary>Envelope printed by <c>agy usage --json</c>; quota lives under <c>command.data</c>.</summary>
 public sealed class AntigravityQuotaResponse
 {
-    [JsonPropertyName("response")] public AntigravityQuotaEnvelope? Response { get; set; }
-    [JsonPropertyName("groups")] public List<AntigravityGroup>? DirectGroups { get; set; }
+    [JsonPropertyName("status")] public string? Status { get; set; }
+    [JsonPropertyName("command")] public AntigravityUsageCommand? Command { get; set; }
 
-    public List<AntigravityGroup>? AllGroups => Response?.Groups ?? DirectGroups;
+    public List<AntigravityGroup>? AllGroups => Command?.Data?.Groups;
 
     public static AntigravityQuotaResponse Parse(byte[] bytes) =>
         JsonSerializer.Deserialize(bytes, AppJsonContext.Default.AntigravityQuotaResponse) ?? new();
 
-    public AntigravitySnapshot ToSnapshot(string plan, string account = "")
+    public AntigravitySnapshot ToSnapshot(string plan = "Antigravity", string account = "")
     {
         var groups = AllGroups
             ?? throw new OtherException("antigravity: quota summary has no groups");
@@ -200,7 +150,8 @@ public sealed class AntigravityQuotaResponse
         if (DateTimeOffset.TryParse(resetTime, CultureInfo.InvariantCulture,
             DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var dto))
         {
-            return dto;
+            // agy reports 1970-01-01 for a group that has not been used yet (nothing to reset).
+            return dto.Year <= 1971 ? null : dto;
         }
         throw new SchemaException("antigravity: invalid quota resetTime");
     }

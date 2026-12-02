@@ -87,8 +87,7 @@ public sealed class AppConfig
         if (Section(model, "antigravity") is { } agT)
         {
             cfg.Antigravity.Enabled = GetBool(agT, "enabled", true);
-            cfg.Antigravity.LanguageServerAddress = GetString(agT, "language_server_address")
-                ?? GetString(agT, "ls_address");
+            cfg.Antigravity.AgyPath = GetString(agT, "agy_path");
         }
 
         return cfg;
@@ -181,9 +180,6 @@ public sealed class AntigravityConfig
 {
     public bool Enabled { get; set; } = true;
 
-    /// <summary>
-    /// Optional explicit loopback base URL (e.g. <c>http://127.0.0.1:8000</c>).
-    /// If omitted, active local language servers are auto-discovered from running processes.
-    /// </summary>
-    public string? LanguageServerAddress { get; set; }
+    /// <summary>Optional explicit path to the <c>agy</c> executable; otherwise <c>%LOCALAPPDATA%\agy\bin</c> then PATH.</summary>
+    public string? AgyPath { get; set; }
 }

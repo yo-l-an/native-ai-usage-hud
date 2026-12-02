@@ -51,7 +51,6 @@ namespace AiUsageHud.Core.Json;
 [JsonSerializable(typeof(GeminiQuotaResponse))]
 [JsonSerializable(typeof(GeminiCacheDto))]
 // Antigravity
-[JsonSerializable(typeof(AntigravityUserStatusResponse))]
 [JsonSerializable(typeof(AntigravityQuotaResponse))]
 [JsonSerializable(typeof(AntigravityCacheDto))]
 internal sealed partial class AppJsonContext : JsonSerializerContext;

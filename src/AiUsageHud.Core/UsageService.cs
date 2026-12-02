@@ -76,10 +76,9 @@ public sealed class UsageService
             _config.Gemini.ProjectId),
 
         VendorId.Antigravity => new AntigravityFetcher(
-            _client,
             Cache.ForVendor("antigravity"),
-            Cache.DefaultTtl,
-            _config.Antigravity.LanguageServerAddress),
+            AntigravityFetcher.DefaultTtl,
+            _config.Antigravity.AgyPath),
 
         _ => throw new ArgumentOutOfRangeException(nameof(vendor)),
     };
