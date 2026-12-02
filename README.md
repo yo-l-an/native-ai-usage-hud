@@ -66,6 +66,23 @@ vendor's id tinted by severity, with a hover card summarizing every vendor.
 
 ## Install
 
+### Quick install (Windows)
+
+```powershell
+.\install.ps1              # build (Native AOT) + install to %LOCALAPPDATA%\Programs\AiUsageHud + Start Menu entry + launch
+.\install.ps1 -BuildOnly   # just build into .\dist\publish
+.\install.ps1 -Uninstall   # remove the app (config/cache are kept)
+```
+
+Or double-click `install.cmd`. The script downloads a repo-local .NET 10 SDK into `.dotnet` if none
+is installed and offers to install the MSVC build tools (needed for Native AOT) via winget; if you
+decline it builds a regular self-contained app instead (works, but uses more RAM). Turn on
+**Settings → Launch at startup** to keep it running after login.
+
+**Footprint:** workstation non-concurrent GC with `GCConserveMemory`, software rendering on Windows
+(no GPU context; `AIHUD_RENDERING=gpu` opts back in), transcript/dashboard scanning only while the
+window is visible, and a heap compaction + working-set trim after each idle refresh.
+
 ### Run from source
 
 1. Install the .NET 10 SDK (no extra workload — the Avalonia head is cross-platform).

@@ -1,3 +1,7 @@
+# Local SDK + installer staging (see install.ps1)
+.dotnet/
+dist/
+
 # Build outputs
 bin/
 obj/
