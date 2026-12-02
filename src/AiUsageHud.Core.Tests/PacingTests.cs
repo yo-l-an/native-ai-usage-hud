@@ -132,13 +132,13 @@ public class PacingTests
     [Theory]
     [InlineData(0, PaceSeverity.Low)]
     [InlineData(49, PaceSeverity.Low)]
-    [InlineData(50, PaceSeverity.Mid)]
-    [InlineData(74, PaceSeverity.Mid)]
-    [InlineData(75, PaceSeverity.High)]
-    [InlineData(89, PaceSeverity.High)]
+    [InlineData(50, PaceSeverity.Low)]
+    [InlineData(74, PaceSeverity.Low)]
+    [InlineData(75, PaceSeverity.Mid)]
+    [InlineData(89, PaceSeverity.Mid)]
     [InlineData(90, PaceSeverity.Critical)]
     [InlineData(100, PaceSeverity.Critical)]
-    public void SeverityThresholdsMatchClaudebar(int pct, PaceSeverity expected)
+    public void SeverityIsGreenBelow75YellowFrom75RedFrom90(int pct, PaceSeverity expected)
     {
         Assert.Equal(expected, SeverityRules.SeverityFor(pct));
     }

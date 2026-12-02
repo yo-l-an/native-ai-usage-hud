@@ -1,6 +1,7 @@
 using AiUsageHud.Core;
 using AiUsageHud.Core.Abstractions;
 using AiUsageHud.Core.Models;
+using AiUsageHud.Core.Pacing;
 using AiUsageHud.Presentation.ViewModels;
 
 namespace AiUsageHud.Core.Tests;
@@ -20,9 +21,17 @@ public class TrayLineTests
         var tab = new VendorTabViewModel(VendorId.Antigravity);
         tab.Apply(new TabResult.Ready(new VendorOutcome(snap, false, null, null), now), now, 5);
 
-        Assert.Equal(
-            $"Session 12% {SectionBuilder.ResetClock(sessionReset)} (45m) · Week 4% {SectionBuilder.ResetClock(weekReset)} (6d 2h)",
-            tab.TrayLine);
+        Assert.Collection(tab.TrayParts,
+            p =>
+            {
+                Assert.Equal($"12% {SectionBuilder.ResetClock(sessionReset)} (45m)", p.Text);
+                Assert.Equal(PaceSeverity.Low, p.Severity);
+            },
+            p =>
+            {
+                Assert.Equal($"4% {SectionBuilder.ResetClock(weekReset)} (6d 2h)", p.Text);
+                Assert.Equal(PaceSeverity.Low, p.Severity);
+            });
     }
 
     [Fact]
@@ -36,6 +45,20 @@ public class TrayLineTests
         var tab = new VendorTabViewModel(VendorId.Antigravity);
         tab.Apply(new TabResult.Ready(new VendorOutcome(snap, false, null, null), now), now, 5);
 
-        Assert.Equal("Session 12% · Week 4%", tab.TrayLine);
+        Assert.Equal("12% · 4%", tab.TrayLine);
+    }
+
+    [Fact]
+    public void EachColumnGetsItsOwnSeverity()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var snap = new AntigravitySnapshot("Antigravity", "",
+            new UsageWindow(80, null, TimeSpan.FromHours(5)),
+            new UsageWindow(95, null, TimeSpan.FromDays(7)), null, null);
+
+        var tab = new VendorTabViewModel(VendorId.Antigravity);
+        tab.Apply(new TabResult.Ready(new VendorOutcome(snap, false, null, null), now), now, 5);
+
+        Assert.Equal([PaceSeverity.Mid, PaceSeverity.Critical], tab.TrayParts.Select(p => p.Severity));
     }
 }

@@ -41,11 +41,11 @@ public class ModelsTests
 
     [Fact]
     public void SeverityPicksWorstOfThreeWindows() =>
-        Assert.Equal(PaceSeverity.High, Snap(40, 60, 80, null).Severity());
+        Assert.Equal(PaceSeverity.Mid, Snap(40, 60, 80, null).Severity());
 
     [Fact]
     public void SeverityIgnoresExtraWhenNoCapHit() =>
-        Assert.Equal(PaceSeverity.Mid, Snap(50, 60, null, (10000, 9500)).Severity());
+        Assert.Equal(PaceSeverity.Low, Snap(50, 60, null, (10000, 9500)).Severity());
 
     [Fact]
     public void SeverityPromotesExtraWhenSessionAt100() =>
@@ -70,7 +70,7 @@ public class ModelsTests
             W(20),
             W(80),
             W(40));
-        Assert.Equal(PaceSeverity.High, highSnap.Severity());
+        Assert.Equal(PaceSeverity.Mid, highSnap.Severity());
 
         var criticalSnap = new AntigravitySnapshot(
             "Google AI Pro",

@@ -13,13 +13,12 @@ public static class SeverityRules
 {
     /// <summary>
     /// Map a usage percentage to a severity tier (claudebar's <c>color_for</c>):
-    /// &gt;=90 critical, &gt;=75 high, &gt;=50 mid, else low.
+    /// &gt;=90 critical (red), &gt;=75 mid (yellow), else low (green).
     /// </summary>
     public static PaceSeverity SeverityFor(int pct)
     {
         if (pct >= 90) return PaceSeverity.Critical;
-        if (pct >= 75) return PaceSeverity.High;
-        if (pct >= 50) return PaceSeverity.Mid;
+        if (pct >= 75) return PaceSeverity.Mid;
         return PaceSeverity.Low;
     }
 

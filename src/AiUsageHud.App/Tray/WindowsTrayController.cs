@@ -242,6 +242,7 @@ public sealed class WindowsTrayController : ITrayController
     private Border BuildCard()
     {
         var root = new StackPanel();
+        Grid.SetIsSharedSizeScope(root, true);
 
         // Header: small accent "ai" badge + title.
         var header = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 9) };
@@ -293,9 +294,12 @@ public sealed class WindowsTrayController : ITrayController
         var hasData = tab.TrayLine is not null;
         var sevBrush = hasData ? new ImmutableSolidColorBrush(SeverityColor(tab)) : Res("DimBrush");
 
+        // Name | session | week. The two value columns share their width across rows (see
+        // BuildCard) so the figures of different vendors line up.
         var grid = new Grid { Margin = new Thickness(0, 3, 0, 3) };
         grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-        grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+        grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto) { SharedSizeGroup = "session" });
+        grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto) { SharedSizeGroup = "week" });
 
         var left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         left.Children.Add(new Ellipse
@@ -307,16 +311,33 @@ public sealed class WindowsTrayController : ITrayController
         Grid.SetColumn(left, 0);
         grid.Children.Add(left);
 
-        var value = new TextBlock
+        var parts = tab.TrayParts;
+        if (parts.Count == 2)
         {
-            Text = tab.TrayLine ?? "—", FontSize = 12, FontWeight = FontWeight.SemiBold,
-            Margin = new Thickness(18, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
-            Foreground = sevBrush,
-        };
-        Grid.SetColumn(value, 1);
-        grid.Children.Add(value);
+            for (var i = 0; i < 2; i++)
+                AddValue(grid, parts[i].Text, i + 1, 1, new ImmutableSolidColorBrush(SeverityColor(parts[i].Severity)));
+        }
+        else
+        {
+            // Single status (Copilot, Gemini) or no data yet: one value spanning both columns.
+            AddValue(grid, tab.TrayLine ?? "—", 1, 2, sevBrush);
+        }
 
         return grid;
+    }
+
+    private static void AddValue(Grid grid, string text, int column, int span, IBrush brush)
+    {
+        var value = new TextBlock
+        {
+            Text = text, FontSize = 12,
+            Margin = new Thickness(18, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Foreground = brush,
+        };
+        Grid.SetColumn(value, column);
+        Grid.SetColumnSpan(value, span);
+        grid.Children.Add(value);
     }
 
     // ============================ window plumbing ============================
@@ -434,9 +455,11 @@ public sealed class WindowsTrayController : ITrayController
         return tab is not null ? SeverityColor(tab) : ResColor("AccentBrush", Color.Parse("#61AFEF"));
     }
 
-    private Color SeverityColor(VendorTabViewModel tab)
+    private Color SeverityColor(VendorTabViewModel tab) =>
+        SeverityColor(tab.Sections.OfType<MetricSectionVm>().Select(m => (PaceSeverity?)m.Severity).FirstOrDefault());
+
+    private Color SeverityColor(PaceSeverity? sev)
     {
-        var sev = tab.Sections.OfType<MetricSectionVm>().Select(m => (PaceSeverity?)m.Severity).FirstOrDefault();
         return sev switch
         {
             PaceSeverity.Low => ResColor("SevLowBrush", Color.Parse("#98C379")),

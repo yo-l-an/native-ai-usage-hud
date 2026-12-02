@@ -31,6 +31,12 @@ public sealed partial class VendorTabViewModel : ObservableObject
     /// <summary>Short status for the tray tooltip (e.g. "29% · 1h 12m"), or null.</summary>
     public string? TrayLine { get; private set; }
 
+    /// <summary>
+    /// The same status split into columns for the hover card: session then week for vendors that
+    /// have both (each with its own severity), otherwise a single uncoloured part.
+    /// </summary>
+    public IReadOnlyList<TrayPart> TrayParts { get; private set; } = [];
+
     public VendorTabViewModel(VendorId vendor, bool geminiGroupByVariant = true)
     {
         Vendor = vendor;
@@ -45,7 +51,8 @@ public sealed partial class VendorTabViewModel : ObservableObject
         _baseSections = SectionBuilder.Build(result, now, paceTolerance, _geminiGroupByVariant);
         Compose();
         IsLoading = false;
-        TrayLine = ComputeTrayLine(result, now);
+        TrayParts = ComputeTrayParts(result, now);
+        TrayLine = TrayParts.Count == 0 ? null : string.Join(" · ", TrayParts.Select(p => p.Text));
     }
 
     /// <summary>Set (or clear) the local token-usage section.</summary>
@@ -92,28 +99,34 @@ public sealed partial class VendorTabViewModel : ObservableObject
             Sections.RemoveAt(Sections.Count - 1);   // list shrank
     }
 
-    private static string? ComputeTrayLine(TabResult result, DateTimeOffset now)
+    private static IReadOnlyList<TrayPart> ComputeTrayParts(TabResult result, DateTimeOffset now)
     {
-        if (result is not TabResult.Ready r) return null;
+        if (result is not TabResult.Ready r) return [];
         return r.Outcome.Snapshot switch
         {
-            AnthropicSnapshot s => SessionWeekLine(s.Session, s.Weekly, now),
-            OpenAiSnapshot s => SessionWeekLine(s.Session, s.Weekly, now),
-            CopilotSnapshot s => CopilotTrayLine(s, now),
-            GeminiSnapshot s => GeminiTrayLine(s, now),
-            AntigravitySnapshot s => SessionWeekLine(s.Session, s.Weekly, now),
-            _ => null,
+            AnthropicSnapshot s => SessionWeek(s.Session, s.Weekly, now),
+            OpenAiSnapshot s => SessionWeek(s.Session, s.Weekly, now),
+            AntigravitySnapshot s => SessionWeek(s.Session, s.Weekly, now),
+            CopilotSnapshot s => Single(CopilotTrayLine(s, now)),
+            GeminiSnapshot s => Single(GeminiTrayLine(s, now)),
+            _ => [],
         };
     }
 
-    /// <summary>"Session 12% 23:25 (4h 12m) · Week 4% 18:25 (6d 23h)" — both windows, reset clock + countdown.</summary>
-    private static string SessionWeekLine(UsageWindow session, UsageWindow weekly, DateTimeOffset now) =>
-        $"{Part("Session", session, now)} · {Part("Week", weekly, now)}";
+    private static IReadOnlyList<TrayPart> Single(string? line) =>
+        line is null ? [] : [new TrayPart(line, null)];
 
-    private static string Part(string label, UsageWindow w, DateTimeOffset now) =>
-        w.ResetsAt is { } r
-            ? $"{label} {w.UtilizationPct}% {SectionBuilder.ResetClock(r)} ({Core.Pacing.Countdown.Format(r, now)})"
-            : $"{label} {w.UtilizationPct}%";
+    /// <summary>Two columns, session then week: "12% 23:25 (4h 12m)" — usage, reset clock, countdown.</summary>
+    private static IReadOnlyList<TrayPart> SessionWeek(UsageWindow session, UsageWindow weekly, DateTimeOffset now) =>
+        [Part(session, now), Part(weekly, now)];
+
+    private static TrayPart Part(UsageWindow w, DateTimeOffset now)
+    {
+        var text = w.ResetsAt is { } r
+            ? $"{w.UtilizationPct}% {SectionBuilder.ResetClock(r)} ({Core.Pacing.Countdown.Format(r, now)})"
+            : $"{w.UtilizationPct}%";
+        return new TrayPart(text, Core.Pacing.SeverityRules.SeverityFor(w.UtilizationPct));
+    }
 
     /// <summary>Tray tooltip: the first metered quota (premium requests), else "unlimited".</summary>
     private static string? CopilotTrayLine(CopilotSnapshot s, DateTimeOffset now)
@@ -134,3 +147,6 @@ public sealed partial class VendorTabViewModel : ObservableObject
             : $"{top.UtilizationPct}%";
     }
 }
+
+/// <summary>One column of the tray hover line; <see cref="Severity"/> is null when the row uses the tab's own colour.</summary>
+public sealed record TrayPart(string Text, Core.Pacing.PaceSeverity? Severity);
