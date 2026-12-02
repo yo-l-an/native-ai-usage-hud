@@ -130,9 +130,17 @@ public sealed partial class AntigravityUsageStatsReader
                         && content.ValueKind == JsonValueKind.String)
                     {
                         var text = content.GetString() ?? "";
-                        var m = ModelSelectionPattern().Match(text);
-                        if (m.Success)
-                            model = m.Groups[1].Value.Trim().TrimEnd('.');
+                        // Cheap vectorised pre-check keeps the regex off the (large) common case.
+                        if (text.Contains("Model Selection", StringComparison.Ordinal))
+                        {
+                            try
+                            {
+                                var m = ModelSelectionPattern().Match(text);
+                                if (m.Success)
+                                    model = m.Groups[1].Value.Trim().TrimEnd('.');
+                            }
+                            catch (RegexMatchTimeoutException) { /* keep previous model */ }
+                        }
                     }
 
                     if (type is not ("USER_INPUT" or "PLANNER_RESPONSE")) continue;
@@ -160,7 +168,7 @@ public sealed partial class AntigravityUsageStatsReader
     }
 
     /// <summary>Extracts the model name from a <c>USER_SETTINGS_CHANGE</c> block.</summary>
-    [GeneratedRegex(@"Model Selection.+?to (.+?)[\.\s]", RegexOptions.Singleline)]
+    [GeneratedRegex(@"Model Selection.+?to (.+?)[\.\s]", RegexOptions.Singleline, matchTimeoutMilliseconds: 250)]
     private static partial Regex ModelSelectionPattern();
 
     private sealed record FileStats(

@@ -148,7 +148,15 @@ public sealed class Cache
         var tmp = Path.Combine(dir, $".tmp.{Guid.NewGuid():N}");
         try
         {
-            using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+            // Owner-only on Unix: this also rewrites OAuth credential files (~/.claude, ~/.codex,
+            // ~/.gemini), and a default-umask temp file would silently loosen them to 0644.
+            var opts = new FileStreamOptions
+            {
+                Mode = FileMode.Create, Access = FileAccess.Write, Share = FileShare.None,
+            };
+            if (!OperatingSystem.IsWindows())
+                opts.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            using (var fs = new FileStream(tmp, opts))
             {
                 fs.Write(bytes, 0, bytes.Length);
                 fs.Flush(true);
