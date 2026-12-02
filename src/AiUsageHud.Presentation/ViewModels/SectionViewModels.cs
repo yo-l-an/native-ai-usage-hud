@@ -46,9 +46,13 @@ public sealed partial class MetricSectionVm : SectionVm
     [ObservableProperty] private string _valueLabel = "";
     [ObservableProperty] private string _footnote = "";
 
+    /// <summary>Local wall-clock time of the reset ("23:25"), shown right-aligned on the footnote line.</summary>
+    [ObservableProperty] private string _resetAt = "";
+
     public override void UpdateFrom(SectionVm other)
     {
         if (other is not MetricSectionVm o) return;
+        ResetAt = o.ResetAt;
         Label = o.Label;
         Pct = o.Pct;
         Severity = o.Severity;
@@ -260,6 +264,7 @@ public static class SectionBuilder
                 Severity = SeverityRules.SeverityFor(pct),
                 ValueLabel = $"{pct}%",
                 Footnote = footnote,
+                ResetAt = ResetClock(s.ResetsAt),
             });
         }
         return v;
@@ -288,6 +293,7 @@ public static class SectionBuilder
                 Severity = SeverityRules.SeverityFor(pct),
                 ValueLabel = $"{pct}%",
                 Footnote = footnote,
+                ResetAt = ResetClock(q.ResetsAt),
             });
         }
         return v;
@@ -334,8 +340,13 @@ public static class SectionBuilder
             Severity = SeverityRules.SeverityFor(pct),
             ValueLabel = $"{pct}%",
             Footnote = footnote,
+            ResetAt = ResetClock(w.ResetsAt),
         });
     }
+
+    /// <summary>Local reset time as "HH:mm", or "" when the window has no scheduled reset.</summary>
+    public static string ResetClock(DateTimeOffset? reset) =>
+        reset is { } r ? r.ToLocalTime().ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture) : "";
 
     /// <summary>Compact number (drops trailing zeros) for Copilot quota counts.</summary>
     private static string Num(double v) =>

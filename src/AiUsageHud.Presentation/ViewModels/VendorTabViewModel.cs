@@ -97,14 +97,23 @@ public sealed partial class VendorTabViewModel : ObservableObject
         if (result is not TabResult.Ready r) return null;
         return r.Outcome.Snapshot switch
         {
-            AnthropicSnapshot s => $"{s.Session.UtilizationPct}% · {Core.Pacing.Countdown.Format(s.Session.ResetsAt, now)}",
-            OpenAiSnapshot s => $"{s.Session.UtilizationPct}% · {Core.Pacing.Countdown.Format(s.Session.ResetsAt, now)}",
+            AnthropicSnapshot s => SessionWeekLine(s.Session, s.Weekly, now),
+            OpenAiSnapshot s => SessionWeekLine(s.Session, s.Weekly, now),
             CopilotSnapshot s => CopilotTrayLine(s, now),
             GeminiSnapshot s => GeminiTrayLine(s, now),
-            AntigravitySnapshot s => $"{s.Session.UtilizationPct}% · {Core.Pacing.Countdown.Format(s.Session.ResetsAt, now)}",
+            AntigravitySnapshot s => SessionWeekLine(s.Session, s.Weekly, now),
             _ => null,
         };
     }
+
+    /// <summary>"Session 12% 23:25 (4h 12m) · Week 4% 18:25 (6d 23h)" — both windows, reset clock + countdown.</summary>
+    private static string SessionWeekLine(UsageWindow session, UsageWindow weekly, DateTimeOffset now) =>
+        $"{Part("Session", session, now)} · {Part("Week", weekly, now)}";
+
+    private static string Part(string label, UsageWindow w, DateTimeOffset now) =>
+        w.ResetsAt is { } r
+            ? $"{label} {w.UtilizationPct}% {SectionBuilder.ResetClock(r)} ({Core.Pacing.Countdown.Format(r, now)})"
+            : $"{label} {w.UtilizationPct}%";
 
     /// <summary>Tray tooltip: the first metered quota (premium requests), else "unlimited".</summary>
     private static string? CopilotTrayLine(CopilotSnapshot s, DateTimeOffset now)

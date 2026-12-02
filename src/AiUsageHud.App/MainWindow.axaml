@@ -52,8 +52,12 @@
                              Classes.sevMid="{Binding Severity, Converter={StaticResource Eq}, ConverterParameter=Mid}"
                              Classes.sevHigh="{Binding Severity, Converter={StaticResource Eq}, ConverterParameter=High}"
                              Classes.sevCritical="{Binding Severity, Converter={StaticResource Eq}, ConverterParameter=Critical}"/>
-                <TextBlock Text="{Binding Footnote}" FontSize="11" Margin="0,4,0,0"
-                           Foreground="{DynamicResource DimBrush}"/>
+                <Grid Margin="0,4,0,0">
+                    <TextBlock Text="{Binding Footnote}" FontSize="11"
+                               Foreground="{DynamicResource DimBrush}"/>
+                    <TextBlock Text="{Binding ResetAt}" FontSize="11" HorizontalAlignment="Right"
+                               Foreground="{DynamicResource DimBrush}"/>
+                </Grid>
             </StackPanel>
         </DataTemplate>
 

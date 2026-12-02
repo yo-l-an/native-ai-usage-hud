@@ -3,7 +3,7 @@ namespace AiUsageHud.Core.Pacing;
 /// <summary>
 /// Human-readable countdown between two instants. Port of claudebar's
 /// <c>countdown()</c>:
-/// missing reset → "—", past → "now", ≥1 day → "{d}d {h}h", else "{h}h {mm}m".
+/// missing reset → "—", past → "now", ≥1 day → "{d}d {h}h", else "{h}h {mm}m"; a zero hour is dropped ("45m").
 /// </summary>
 public static class Countdown
 {
@@ -18,6 +18,8 @@ public static class Countdown
         var hours = secs % 86_400 / 3_600;
         var mins = secs % 3_600 / 60;
 
-        return days > 0 ? $"{days}d {hours}h" : $"{hours}h {mins:D2}m";
+        // A zero unit is dropped to keep it short: "2d", "45m" rather than "2d 0h", "0h 45m".
+        if (days > 0) return hours > 0 ? $"{days}d {hours}h" : $"{days}d";
+        return hours > 0 ? $"{hours}h {mins:D2}m" : $"{mins}m";
     }
 }

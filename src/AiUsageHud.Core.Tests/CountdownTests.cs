@@ -39,9 +39,17 @@ public class CountdownTests
         Assert.Equal("4d 1h", Countdown.Format(At(2026, 5, 27, 13, 45), At(2026, 5, 23, 12, 0)));
 
     [Fact]
+    public void ZeroHoursIsDropped() =>
+        Assert.Equal("45m", Countdown.Format(At(2026, 5, 23, 12, 45), At(2026, 5, 23, 12, 0)));
+
+    [Fact]
+    public void WholeDaysDropZeroHours() =>
+        Assert.Equal("2d", Countdown.Format(At(2026, 5, 25, 12, 30), At(2026, 5, 23, 12, 0)));
+
+    [Fact]
     public void OneSecondRemainingRendersZeroHours()
     {
         var now = At(2026, 5, 23, 12, 0);
-        Assert.Equal("0h 00m", Countdown.Format(now + TimeSpan.FromSeconds(1), now));
+        Assert.Equal("0m", Countdown.Format(now + TimeSpan.FromSeconds(1), now));
     }
 }
