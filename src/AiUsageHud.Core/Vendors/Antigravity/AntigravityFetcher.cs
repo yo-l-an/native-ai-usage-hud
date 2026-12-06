@@ -61,7 +61,8 @@ public sealed class AntigravityFetcher : IVendorFetcher
         {
             _cache.MarkStale();
             _cache.WriteLastError(0, e.Message);
-            var bytes = _cache.FallbackPayload(Cache.MaxStale) ?? throw e;
+            var bytes = _cache.FallbackPayload(Cache.MaxStale);
+            if (bytes is null) throw; // keeps the original stack trace
             return Reuse(bytes, stale: true) with { LastError = (0, e.Message) };
         }
     }
