@@ -103,7 +103,7 @@ public sealed class AntigravityFetcher : IVendorFetcher
             "Antigravity: the `agy` CLI was not found. Install it (or set [antigravity] agy_path in config.toml) and sign in once with `agy`.");
     }
 
-    private static async Task<byte[]> RunAgyUsageAsync(string agyPath, CancellationToken ct)
+    public static ProcessStartInfo UsageStartInfo(string agyPath)
     {
         var psi = new ProcessStartInfo(agyPath)
         {
@@ -116,8 +116,16 @@ public sealed class AntigravityFetcher : IVendorFetcher
         };
         psi.ArgumentList.Add("usage");
         psi.ArgumentList.Add("--json");
+        // agy checks for updates at most every 15 minutes, from a detached updater that runs
+        // `agy --version`. Started from a process with no console, as here, that check flashes a
+        // console window. Reading the quota needs no update: agy run by hand still updates itself.
+        psi.Environment["AGY_CLI_DISABLE_AUTO_UPDATE"] = "true";
+        return psi;
+    }
 
-        using var proc = new Process { StartInfo = psi };
+    private static async Task<byte[]> RunAgyUsageAsync(string agyPath, CancellationToken ct)
+    {
+        using var proc = new Process { StartInfo = UsageStartInfo(agyPath) };
         try { proc.Start(); }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
         {

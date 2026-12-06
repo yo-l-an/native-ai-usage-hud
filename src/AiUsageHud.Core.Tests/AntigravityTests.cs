@@ -133,4 +133,13 @@ public class AntigravityTests
             AntigravityFetcher.ResolveAgy(null, "." + Path.PathSeparator + "bin", Path.Combine(Path.GetTempPath(), "nope-" + Guid.NewGuid())));
         Assert.Throws<CredentialsException>(() => AntigravityFetcher.ResolveAgy("/definitely/not/here/agy"));
     }
+
+    [Fact]
+    public void UsageRunSkipsAgysUpdateCheckWithoutAWindow()
+    {
+        var psi = AntigravityFetcher.UsageStartInfo("agy");
+        Assert.Equal(["usage", "--json"], psi.ArgumentList);
+        Assert.True(psi.CreateNoWindow);
+        Assert.Equal("true", psi.Environment["AGY_CLI_DISABLE_AUTO_UPDATE"]);
+    }
 }
