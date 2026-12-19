@@ -113,4 +113,20 @@ public class GeminiTokenReaderTests : IDisposable
         Assert.Equal(355, stats.TotalTokens);
         Assert.Equal("gemini-2.5-flash", stats.FavoriteModel);
     }
+
+    [Fact]
+    public void AppendedTurnsUpdateBothSectionsOnce()
+    {
+        var turn = Turn("gemini-2.5-flash", 100, 20, 10, 5, 1);
+        var path = WriteSession("proj", "chat.jsonl", Meta("session"), turn);
+        var reader = new GeminiUsageStatsReader(_root);
+        Assert.Equal(116, reader.Read()!.TotalTokens);
+        File.AppendAllText(path, turn + "\n");
+        var (tokens, stats) = reader.ReadDetails();
+        Assert.Equal(232, tokens!.ProjectTotal.NonCache);
+        Assert.Equal(20, tokens.Session.CacheRead);
+        Assert.Equal(232, stats!.TotalTokens);
+        Assert.Equal(2, stats.Messages);
+        Assert.Equal(232, reader.Read()!.TotalTokens);
+    }
 }

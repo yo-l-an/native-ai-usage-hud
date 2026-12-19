@@ -73,7 +73,6 @@ public partial class App : Application
             AutoStartManager.Apply(config.Ui.LaunchAtStartup ?? false);
 
             _vm = new MainViewModel(config, cfg => new UsageService(_http, cfg), new AvaloniaDispatcher(), _theme);
-            _window = new MainWindow { DataContext = _vm };
 
             // Per-platform tray: the Win32 head gets the rich styled menu + hover card; every
             // other OS uses the cross-platform Avalonia TrayIcon (see ITrayController).
@@ -85,13 +84,13 @@ public partial class App : Application
             // when the user picks it from the tray. If the tray can't be created,
             // fall back to showing the window so the app stays reachable.
             if (!_tray.Start())
-                _window.Show();
+                ShowWindow();
 
             // Dev/diagnostics helper: the app normally starts hidden (tray only), which
             // makes it awkward to inspect or screenshot the window from automation. Setting
             // AIHUD_SHOW_ON_START=1 reveals the main window at launch without a tray click.
             if (Environment.GetEnvironmentVariable("AIHUD_SHOW_ON_START") == "1")
-                _window.Reveal();
+                ShowWindow();
 
             // Kick off the initial fetch + auto-refresh loop without blocking startup.
             _ = _vm.StartAsync();
@@ -100,7 +99,11 @@ public partial class App : Application
         base.OnFrameworkInitializationCompleted();
     }
 
-    private void ShowWindow() => _window?.Reveal();
+    private void ShowWindow()
+    {
+        _window ??= new MainWindow { DataContext = _vm };
+        _window.Reveal();
+    }
 
     private void Quit()
     {

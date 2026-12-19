@@ -87,4 +87,72 @@ public class ClaudeUsageStatsReaderTests : IDisposable
     {
         Assert.Null(new ClaudeUsageStatsReader(Path.Combine(_root, "nope")).Read());
     }
+
+    [Fact]
+    public void HandlesSplitUtf8RecordsPartialWritesAndRotation()
+    {
+        var line = Assistant("s", "2026-05-20T10:00:00Z", "model", 7, 3);
+        var path = WriteSession("project", "session.jsonl");
+        File.WriteAllText(path, "\uFEFF" + line + "\r\n{broken}\r\n"
+            + User("s", "2026-05-20T10:00:00Z").Replace("\"hi\"", "\"" + new string('é', 90000) + "\"")
+            + "\n" + line[..^2]);
+        var reader = new ClaudeUsageStatsReader(_root);
+
+        Assert.Equal(2, reader.Read()!.Messages);
+        File.AppendAllText(path, "}}");
+        Assert.Equal(3, reader.Read()!.Messages);
+        File.AppendAllText(path, "\n" + line + "\n");
+        Assert.Equal(30, reader.ReadDetails().Tokens!.Session.NonCache);
+        File.AppendAllText(path, line + "\n");
+        var (tokens, stats) = reader.ReadDetails();
+        Assert.Equal(40, tokens!.Session.NonCache);
+        Assert.Equal(40, stats!.TotalTokens);
+        Assert.Equal(5, stats.Messages);
+
+        File.WriteAllText(path, line + "\n");
+        Assert.Equal(1, reader.Read()!.Messages);
+        File.WriteAllText(path, User("s", "2026-05-20T10:00:00Z") + "\n" + line + "\n");
+        Assert.Equal(10, reader.Read()!.TotalTokens);
+        File.Delete(path);
+        Assert.Null(reader.Read());
+    }
+
+    [Fact]
+    public void ProjectIncludesSubagentsWhileDashboardIncludesAllProjects()
+    {
+        var line = Assistant("s", "2026-05-20T10:00:00Z", "model", 7, 3);
+        var old = WriteSession("old", "old.jsonl", line);
+        var main = WriteSession("active", "main.jsonl", line);
+        var sub = WriteSession(Path.Combine("active", "agents"), "sub.jsonl", line, line);
+        File.SetLastWriteTimeUtc(old, DateTime.UtcNow.AddHours(-2));
+        File.SetLastWriteTimeUtc(main, DateTime.UtcNow.AddHours(-1));
+        File.SetLastWriteTimeUtc(sub, DateTime.UtcNow.AddMinutes(-1));
+
+        var reader = new ClaudeUsageStatsReader(_root);
+        Assert.Throws<OperationCanceledException>(() => reader.ReadDetails(new CancellationToken(true)));
+        var (tokens, stats) = reader.ReadDetails();
+        Assert.Equal("active", tokens!.Project);
+        Assert.Equal(10, tokens.Session.NonCache);
+        Assert.Equal(30, tokens.ProjectTotal.NonCache);
+        Assert.Equal(40, stats!.TotalTokens);
+        Assert.Equal(1, stats.Sessions);
+    }
+
+    [Fact]
+    public void AppendingOneTurnDoesNotAllocateForEarlierMessages()
+    {
+        var line = Assistant("s", "2026-05-20T10:00:00Z", "model", 7, 3);
+        var path = WriteSession("project", "session.jsonl", Enumerable.Repeat(line, 10000).ToArray());
+        var reader = new ClaudeUsageStatsReader(_root);
+        Assert.Equal(10000, reader.Read()!.Messages);
+        File.AppendAllText(path, line + "\n");
+
+        var start = GC.GetAllocatedBytesForCurrentThread();
+        var result = reader.ReadDetails();
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+
+        Assert.Equal(10001, result.Dashboard!.Messages);
+        Assert.Equal(100010, result.Tokens!.ProjectTotal.NonCache);
+        Assert.True(allocated < 512 * 1024, $"Append allocated {allocated:N0} bytes");
+    }
 }

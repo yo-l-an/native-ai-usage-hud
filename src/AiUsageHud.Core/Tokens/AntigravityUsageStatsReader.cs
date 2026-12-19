@@ -39,7 +39,7 @@ public sealed partial class AntigravityUsageStatsReader
     }
 
     /// <summary>Aggregate stats across the entire history, or null when nothing is available.</summary>
-    public VendorUsageStats? Read()
+    public VendorUsageStats? Read(CancellationToken cancellationToken = default)
     {
         if (!Directory.Exists(_brainDir)) return null;
 
@@ -69,7 +69,8 @@ public sealed partial class AntigravityUsageStatsReader
         {
             foreach (var f in all)
             {
-                var s = Parse(f);
+                cancellationToken.ThrowIfCancellationRequested();
+                var s = Parse(f, cancellationToken);
                 messages += s.Messages;
                 foreach (var (day, n) in s.ByDay)
                     byDay[day] = byDay.GetValueOrDefault(day) + n;
@@ -96,7 +97,7 @@ public sealed partial class AntigravityUsageStatsReader
             Heatmap: UsageDayStats.BuildHeatmap(byDay));
     }
 
-    private FileStats Parse(string path)
+    private FileStats Parse(string path, CancellationToken cancellationToken)
     {
         FileInfo fi;
         try { fi = new FileInfo(path); } catch { return FileStats.Empty; }
@@ -114,6 +115,7 @@ public sealed partial class AntigravityUsageStatsReader
         {
             foreach (var line in File.ReadLines(path))
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (line.Length < 12 || !line.Contains("\"type\"", StringComparison.Ordinal)) continue;
 
                 try
@@ -160,6 +162,7 @@ public sealed partial class AntigravityUsageStatsReader
                 catch { continue; }
             }
         }
+        catch (OperationCanceledException) { throw; }
         catch { /* unreadable file — treat as empty */ }
 
         var stats = new FileStats(fi.Length, fi.LastWriteTimeUtc, messages, byDay, byHour, model);

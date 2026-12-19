@@ -147,17 +147,12 @@ public partial class MainWindow : Window
     {
         base.OnPropertyChanged(change);
 
-        if (change.Property == IsVisibleProperty)
-        {
-            (DataContext as Presentation.ViewModels.MainViewModel)?.SetWindowVisible(IsVisible);
-            return;
-        }
+        if (change.Property != IsVisibleProperty && change.Property != WindowStateProperty) return;
 
-        if (change.Property != WindowStateProperty) return;
+        if (WindowState == WindowState.Maximized || (IsPinned && WindowState == WindowState.Minimized))
+            WindowState = WindowState.Normal;
 
-        if (WindowState == WindowState.Maximized)
-            WindowState = WindowState.Normal;
-        else if (IsPinned && WindowState == WindowState.Minimized)
-            WindowState = WindowState.Normal;
+        (DataContext as Presentation.ViewModels.MainViewModel)?.SetWindowVisible(
+            IsVisible && WindowState != WindowState.Minimized);
     }
 }

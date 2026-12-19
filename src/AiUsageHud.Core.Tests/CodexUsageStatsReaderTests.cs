@@ -74,4 +74,30 @@ public class CodexUsageStatsReaderTests : IDisposable
     {
         Assert.Null(new CodexUsageStatsReader(Path.Combine(_root, "nope")).Read());
     }
+
+    [Fact]
+    public void AppendCarriesModelAndReplacesCumulativeTotals()
+    {
+        var old = WriteRollout("2026-05-20", "old.jsonl",
+            SessionMeta("a", "C:/Project"), TurnContext("old"), TokenCount(100, 50, 5));
+        File.SetLastWriteTimeUtc(old, DateTime.UtcNow.AddHours(-2));
+        var active = WriteRollout("2026-05-21", "active.jsonl",
+            SessionMeta("b", "c:/project"), TurnContext("new"), TokenCount(10, 5, 1));
+        var reader = new CodexUsageStatsReader(_root);
+        Assert.Equal(61, reader.Read()!.TotalTokens);
+
+        File.AppendAllText(active, AgentMsg("2026-05-21T11:00:00Z") + "\n" + TokenCount(40, 20, 7) + "\n");
+        var (tokens, stats) = reader.ReadDetails();
+        Assert.Equal(new TokenTotals(20, 7, 0, 20), tokens!.Session);
+        Assert.Equal(82, tokens.ProjectTotal.NonCache);
+        Assert.Equal(2, tokens.ByModel.Count);
+        Assert.Equal(82, stats!.TotalTokens);
+        Assert.Equal("new", stats.FavoriteModel);
+
+        File.AppendAllText(active, TurnContext("latest") + "\n");
+        var updated = reader.ReadDetails().Tokens!;
+        Assert.Equal(82, updated.ProjectTotal.NonCache);
+        Assert.DoesNotContain(updated.ByModel, m => m.Model == "new");
+        Assert.Contains(updated.ByModel, m => m.Model == "latest" && m.Totals.NonCache == 27);
+    }
 }

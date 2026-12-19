@@ -25,26 +25,12 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly IThemeService _themeService;
     private readonly IUiTimer _timer;
 
-    /// <summary>Reads local Claude Code token usage for the active project (Anthropic tab).</summary>
-    private readonly ClaudeTokenReader _claudeTokens = new();
-
-    /// <summary>Reads local Codex token usage for the active workspace (OpenAI tab).</summary>
-    private readonly CodexTokenReader _codexTokens = new();
-
-    /// <summary>Reads richer Claude Code stats (sessions, streaks, heatmap) for the dashboard.</summary>
     private readonly ClaudeUsageStatsReader _claudeStats = new();
-
-    /// <summary>Reads richer Codex stats (sessions, streaks, heatmap) for the dashboard.</summary>
     private readonly CodexUsageStatsReader _codexStats = new();
-
-    /// <summary>Reads local Gemini CLI token usage for the active project (Gemini tab).</summary>
-    private readonly GeminiTokenReader _geminiTokens = new();
-
-    /// <summary>Reads richer Gemini CLI stats (sessions, streaks, heatmap) for the dashboard.</summary>
     private readonly GeminiUsageStatsReader _geminiStats = new();
-
-    /// <summary>Reads richer Antigravity stats (sessions, streaks, heatmap) for the dashboard.</summary>
     private readonly AntigravityUsageStatsReader _antigravityStats = new();
+    private CancellationTokenSource? _detailsScan;
+    private VendorTabViewModel? _scanningTab;
 
     private AppConfig _config;
     private UsageService _service;
@@ -111,7 +97,11 @@ public sealed partial class MainViewModel : ObservableObject
         await RefreshAllAsync();
     }
 
-    public void Stop() => _timer.Stop();
+    public void Stop()
+    {
+        _timer.Stop();
+        _detailsScan?.Cancel();
+    }
 
     [RelayCommand]
     public async Task RefreshAllAsync()
@@ -121,12 +111,12 @@ public sealed partial class MainViewModel : ObservableObject
         _refreshing = true;
         try
         {
+            RefreshDetails();
             var now = DateTimeOffset.UtcNow;
             var work = Tabs.Select(async tab =>
             {
                 var result = await _service.RefreshAsync(tab.Vendor);
                 tab.Apply(result, now, PaceTolerance);
-                await AttachTokensAsync(tab);
             }).ToList();
             await Task.WhenAll(work);
             TrayChanged?.Invoke(this, EventArgs.Empty);
@@ -145,15 +135,8 @@ public sealed partial class MainViewModel : ObservableObject
         if (_windowVisible == visible) return;
         _windowVisible = visible;
 
-        if (visible) _ = RefreshDetailsAsync();
-        else MemoryTrimmer.Trim();
-    }
-
-    /// <summary>Re-read the local token / dashboard sections only (no network).</summary>
-    private async Task RefreshDetailsAsync()
-    {
-        foreach (var tab in Tabs.ToList())
-            await AttachTokensAsync(tab);
+        RefreshDetails();
+        if (!visible) MemoryTrimmer.Trim();
     }
 
     [RelayCommand]
@@ -161,42 +144,59 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (ActiveVendor is null) return;
         var tab = Tabs[SelectedIndex];
+        RefreshDetails();
         var result = await _service.RefreshAsync(tab.Vendor);
         tab.Apply(result, DateTimeOffset.UtcNow, PaceTolerance);
-        await AttachTokensAsync(tab);
         TrayChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    /// <summary>
-    /// Append local agent token usage as a section: Claude Code on the Anthropic tab,
-    /// Codex on the OpenAI tab, Gemini CLI on the Gemini tab. Read off-thread; failures
-    /// are swallowed (best-effort).
-    /// </summary>
-    private async Task AttachTokensAsync(VendorTabViewModel tab)
+    // Quota refreshes feed the tray independently. Only the visible tab needs local history.
+    private void RefreshDetails()
     {
-        if (!_windowVisible) return;
+        var tab = _windowVisible && ActiveVendor != null ? Tabs[SelectedIndex] : null;
+        if (tab == _scanningTab) return;
+        _detailsScan?.Cancel();
+        _scanningTab = tab;
+        if (tab == null) return;
+
+        _detailsScan = new CancellationTokenSource();
+        _ = LoadDetailsAsync(tab, _detailsScan);
+    }
+
+    private async Task LoadDetailsAsync(VendorTabViewModel tab, CancellationTokenSource scan)
+    {
         try
         {
-            switch (tab.Vendor)
-            {
-                case VendorId.Anthropic:
-                    tab.SetTokens(await Task.Run(() => _claudeTokens.Read()), "Claude Code tokens");
-                    tab.SetDashboard(await Task.Run(() => _claudeStats.Read()));
-                    break;
-                case VendorId.Openai:
-                    tab.SetTokens(await Task.Run(() => _codexTokens.Read()), "Codex tokens");
-                    tab.SetDashboard(await Task.Run(() => _codexStats.Read()));
-                    break;
-                case VendorId.Gemini:
-                    tab.SetTokens(await Task.Run(() => _geminiTokens.Read()), "Gemini CLI tokens");
-                    tab.SetDashboard(await Task.Run(() => _geminiStats.Read()));
-                    break;
-                case VendorId.Antigravity:
-                    tab.SetDashboard(await Task.Run(() => _antigravityStats.Read()));
-                    break;
-            }
+            var ct = scan.Token;
+            var (tokens, dashboard, title) = await Task.Run(() => ReadDetails(tab.Vendor, ct), ct);
+            if (ct.IsCancellationRequested) return;
+            if (title != null) tab.SetTokens(tokens, title);
+            tab.SetDashboard(dashboard);
         }
-        catch { /* best effort */ }
+        catch { /* Local history is best effort. */ }
+        finally
+        {
+            if (_detailsScan == scan)
+            {
+                _detailsScan = null;
+                _scanningTab = null;
+            }
+            scan.Dispose();
+        }
+    }
+
+    private (ProjectTokenUsage?, VendorUsageStats?, string?) ReadDetails(VendorId vendor, CancellationToken ct)
+    {
+        if (vendor == VendorId.Antigravity) return (null, _antigravityStats.Read(ct), null);
+
+        var (data, title) = vendor switch
+        {
+            VendorId.Anthropic => (_claudeStats.ReadDetails(ct), "Claude Code tokens"),
+            VendorId.Openai => (_codexStats.ReadDetails(ct), "Codex tokens"),
+            VendorId.Gemini => (_geminiStats.ReadDetails(ct), "Gemini CLI tokens"),
+            _ => (default, (string?)null)
+        };
+        return (data.Tokens, data.Dashboard, title);
     }
 
     /// <summary>Cycle the active tab forward (used by the tray menu).</summary>
@@ -213,7 +213,11 @@ public sealed partial class MainViewModel : ObservableObject
         SelectedIndex = (SelectedIndex - 1 + Tabs.Count) % Tabs.Count;
     }
 
-    partial void OnSelectedIndexChanged(int value) => TrayChanged?.Invoke(this, EventArgs.Empty);
+    partial void OnSelectedIndexChanged(int value)
+    {
+        TrayChanged?.Invoke(this, EventArgs.Empty);
+        RefreshDetails();
+    }
 
     /// <summary>Open the in-window settings dialog overlay.</summary>
     [RelayCommand]
