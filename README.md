@@ -6,6 +6,27 @@
 ![Native AOT](https://img.shields.io/badge/Native-AOT-2E7D32)
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux-1E88E5)
 
+## What’s changed in this fork
+
+- **Lighter in the tray.** The window loads on first use. Only the visible tab scans session history, and scans stop when you hide or minimize the HUD.
+- **Faster dashboard updates.** Claude, Codex and Gemini now read just the new entries when a session grows.
+- **Clearer usage limits.** The Windows tray shows session and weekly usage side by side. The HUD shows reset times alongside countdowns. Usage turns yellow at 75% and red at 90%.
+- **Quieter Antigravity checks.** The HUD gets quotas from the official CLI without triggering update pop-ups.
+- **Simpler Windows setup.** Double-click [`install.cmd`](install.cmd) to build, install and launch the HUD.
+- **Tighter file permissions on Linux.** Only the file owner can read credential files rewritten by the HUD.
+
+| Example | Before | Now |
+|---|---|---|
+| Claude in the Windows tray | `12% · 0h 45m` | `12% 14:45 (45m)` · `68% 14:00 (2d)` |
+| HUD minimized | Keeps scanning session logs | Checks quotas only |
+| One new Claude message | 287 ms | 5.2 ms **(55× faster)** |
+| One new Codex message | 271 ms | 5.1 ms **(53× faster)** |
+| Peak memory in the reader test | 46–47 MiB | **33 MiB** |
+
+The speed and memory figures come from reading simulated 64 MiB logs. They exclude the UI and network requests.
+
+## Overview
+
 **Native-AOT, cross-platform** AI plan-usage monitor (Avalonia) for
 **Anthropic Claude**, **OpenAI Codex/ChatGPT**, **GitHub Copilot** and
 **Gemini CLI**, living in the system tray. Runs on **Windows** and **Linux**,
