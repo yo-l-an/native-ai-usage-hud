@@ -88,4 +88,53 @@
         </Setter>
     </ControlTheme>
 
+    <!-- Inner tabs inside a tab's content (one per Claude account): the same sliding pill, smaller, on
+         the window background so it reads as recessed into the content card. No content host: the
+         selection only switches what the card's own section list shows. -->
+    <ControlTheme x:Key="InnerTabItem" TargetType="TabItem">
+        <Setter Property="Foreground" Value="{DynamicResource DimBrush}"/>
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border CornerRadius="6" Padding="10,4" Background="Transparent">
+                    <ContentPresenter Content="{TemplateBinding Header}"
+                                      ContentTemplate="{TemplateBinding HeaderTemplate}"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:selected">
+            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+        </Style>
+    </ControlTheme>
+
+    <ControlTheme x:Key="InnerTabStrip" TargetType="TabControl">
+        <Setter Property="ItemContainerTheme" Value="{StaticResource InnerTabItem}"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border HorizontalAlignment="Stretch" ClipToBounds="True"
+                        Background="{DynamicResource BgBrush}" CornerRadius="7">
+                    <Panel>
+                        <Border Name="PART_Pill" Width="0"
+                                HorizontalAlignment="Left" VerticalAlignment="Stretch"
+                                CornerRadius="6" Background="{DynamicResource Bg3Brush}"
+                                IsHitTestVisible="False"
+                                behaviors:SlidingPill.IsEnabled="True">
+                            <Border CornerRadius="6" BorderThickness="1"
+                                    BorderBrush="{DynamicResource AccentBrush}" Opacity="0.4"/>
+                        </Border>
+                        <ItemsPresenter Name="PART_ItemsPresenter"
+                                        ItemsPanel="{TemplateBinding ItemsPanel}"/>
+                    </Panel>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+        <Setter Property="ItemsPanel">
+            <ItemsPanelTemplate>
+                <controls:AdaptivePillPanel MinChildWidth="80"/>
+            </ItemsPanelTemplate>
+        </Setter>
+    </ControlTheme>
+
 </ResourceDictionary>

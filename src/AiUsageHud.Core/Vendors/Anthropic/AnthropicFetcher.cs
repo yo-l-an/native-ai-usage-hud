@@ -26,6 +26,9 @@ public sealed class AnthropicFetcher : IVendorFetcher
     private readonly string _usageUrl;
     private readonly string _tokenUrl;
 
+    /// <summary>Set for a sign-in this app must not touch (Claude Desktop's): used as is, never refreshed or written back.</summary>
+    private readonly Func<OauthCreds>? _readOnlyCreds;
+
     public AnthropicFetcher(HttpClient client, string credsPath, Cache cache, TimeSpan ttl,
         string? usageUrl = null, string? tokenUrl = null)
     {
@@ -37,6 +40,13 @@ public sealed class AnthropicFetcher : IVendorFetcher
         _tokenUrl = tokenUrl ?? AnthropicOAuth.TokenUrl;
     }
 
+    /// <summary>Read-only fetcher: <paramref name="readCreds"/> supplies the sign-in, or throws when there is none.</summary>
+    public AnthropicFetcher(HttpClient client, Func<OauthCreds> readCreds, Cache cache, TimeSpan ttl, string? usageUrl = null)
+        : this(client, "", cache, ttl, usageUrl)
+    {
+        _readOnlyCreds = readCreds;
+    }
+
     public VendorId Id => VendorId.Anthropic;
 
     public async Task<VendorOutcome> FetchAsync(CancellationToken ct = default)
@@ -44,7 +54,7 @@ public sealed class AnthropicFetcher : IVendorFetcher
         _cache.EnsureDir();
         using var _lock = _cache.AcquireLock(LockTimeout);
 
-        var creds = AnthropicCreds.ReadFrom(_credsPath);
+        var creds = _readOnlyCreds?.Invoke() ?? AnthropicCreds.ReadFrom(_credsPath);
         var planLabel = creds.PlanLabel();
 
         // Fast path: fresh cache — but a corrupt payload falls through to a live
@@ -58,7 +68,12 @@ public sealed class AnthropicFetcher : IVendorFetcher
         var nowSecs = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         var authOk = true;
         var refreshTransient = false;
-        if (AnthropicOAuth.NeedsRefresh(creds.ExpiresAtSecs, nowSecs))
+        if (_readOnlyCreds is not null && AnthropicOAuth.NeedsRefresh(creds.ExpiresAtSecs, nowSecs))
+        {
+            authOk = false;
+            _cache.WriteLastError(0, "the sign-in has expired; it renews when its app runs");
+        }
+        else if (AnthropicOAuth.NeedsRefresh(creds.ExpiresAtSecs, nowSecs))
         {
             try
             {

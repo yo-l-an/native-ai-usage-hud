@@ -76,11 +76,13 @@
         </DataTemplate>
 
         <DataTemplate DataType="vm:TextSectionVm" x:DataType="vm:TextSectionVm">
-            <StackPanel Orientation="Horizontal" Margin="0,3,0,3">
+            <!-- A grid, not a horizontal panel, so a long value wraps instead of running off the card. -->
+            <Grid ColumnDefinitions="Auto,*" Margin="0,3,0,3">
                 <TextBlock Text="{Binding Label}" FontWeight="Bold" Margin="0,0,8,0"
+                           IsVisible="{Binding Label, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                            Foreground="{DynamicResource FgBrush}"/>
-                <TextBlock Text="{Binding Value}" Foreground="{DynamicResource DimBrush}" TextWrapping="Wrap"/>
-            </StackPanel>
+                <TextBlock Grid.Column="1" Text="{Binding Value}" Foreground="{DynamicResource DimBrush}" TextWrapping="Wrap"/>
+            </Grid>
         </DataTemplate>
 
         <DataTemplate DataType="vm:TokenSectionVm" x:DataType="vm:TokenSectionVm">
@@ -276,7 +278,20 @@
                     <TabControl.ContentTemplate>
                         <DataTemplate x:DataType="vm:VendorTabViewModel">
                             <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0">
-                                <ItemsControl ItemsSource="{Binding Sections}" Margin="15,10,15,15"/>
+                                <StackPanel Margin="15,10,15,15">
+                                    <!-- Anthropic with two or more Claude accounts: one inner tab each. -->
+                                    <TabControl Theme="{StaticResource InnerTabStrip}" IsVisible="{Binding HasAccountTabs}"
+                                                ItemsSource="{Binding AccountTabs}"
+                                                SelectedIndex="{Binding SelectedAccountIndex, Mode=TwoWay}"
+                                                Margin="0,0,0,12">
+                                        <TabControl.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:AccountTabVm">
+                                                <TextBlock Text="{Binding Header}" TextTrimming="CharacterEllipsis"/>
+                                            </DataTemplate>
+                                        </TabControl.ItemTemplate>
+                                    </TabControl>
+                                    <ItemsControl ItemsSource="{Binding Sections}"/>
+                                </StackPanel>
                             </ScrollViewer>
                         </DataTemplate>
                     </TabControl.ContentTemplate>

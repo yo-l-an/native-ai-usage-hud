@@ -27,6 +27,18 @@ public sealed partial class VendorTabViewModel : ObservableObject
     private IReadOnlyList<SectionVm> _baseSections;
     private TokenSectionVm? _tokenSection;
     private DashboardSectionVm? _dashboardSection;
+    private int _paceTolerance;
+
+    /// <summary>Anthropic only: the Claude accounts when there are two or more, primary first; empty otherwise.</summary>
+    public IReadOnlyList<AccountRowVm> Accounts { get; private set; } = [];
+    private IReadOnlyList<ClaudeAccountResult> _accountResults = [];
+
+    /// <summary>Anthropic only: one inner tab per account, shown when there are two or more.</summary>
+    public ObservableCollection<AccountTabVm> AccountTabs { get; } = [];
+    [ObservableProperty] private bool _hasAccountTabs;
+
+    /// <summary>The inner tab shown; 0 (or none) is the primary account, the vendor's usual content.</summary>
+    [ObservableProperty] private int _selectedAccountIndex;
 
     /// <summary>Short status for the tray tooltip (e.g. "29% · 1h 12m"), or null.</summary>
     public string? TrayLine { get; private set; }
@@ -48,12 +60,40 @@ public sealed partial class VendorTabViewModel : ObservableObject
 
     public void Apply(TabResult result, DateTimeOffset now, int paceTolerance)
     {
+        _paceTolerance = paceTolerance;
         _baseSections = SectionBuilder.Build(result, now, paceTolerance, _geminiGroupByVariant);
         Compose();
         IsLoading = false;
         TrayParts = ComputeTrayParts(result, now);
         TrayLine = TrayParts.Count == 0 ? null : string.Join(" · ", TrayParts.Select(p => p.Text));
     }
+
+    /// <summary>
+    /// Anthropic only: every Claude account on this machine. With one account nothing changes; with more, each
+    /// gets an inner tab, and accounts other than the primary get a row in the tray card.
+    /// </summary>
+    public void ApplyAccounts(IReadOnlyList<ClaudeAccountResult> accounts, DateTimeOffset now)
+    {
+        var multiple = accounts.Count > 1;
+        _accountResults = multiple ? accounts : [];
+        Accounts = multiple ? accounts.Select(a => AccountRowVm.From(a, now)).ToArray() : [];
+
+        // Update the tabs in place, so the strip keeps its containers and selection.
+        for (var i = 0; i < Accounts.Count; i++)
+        {
+            if (i < AccountTabs.Count) AccountTabs[i].Header = Accounts[i].Name;
+            else AccountTabs.Add(new AccountTabVm(Accounts[i].Name));
+        }
+        while (AccountTabs.Count > Accounts.Count)
+            AccountTabs.RemoveAt(AccountTabs.Count - 1);
+        HasAccountTabs = multiple;
+
+        // Back to the primary account when its tab is gone, or when the hidden strip cleared its selection (-1).
+        if (SelectedAccountIndex < 0 || SelectedAccountIndex >= Math.Max(Accounts.Count, 1)) SelectedAccountIndex = 0;   // recomposes
+        else if (SelectedAccountIndex > 0) Compose();
+    }
+
+    partial void OnSelectedAccountIndexChanged(int value) => Compose();
 
     /// <summary>Set (or clear) the local token-usage section.</summary>
     public void SetTokens(ProjectTokenUsage? usage, string title)
@@ -72,6 +112,15 @@ public sealed partial class VendorTabViewModel : ObservableObject
     /// <summary>Re-compose the full ordered section list and reconcile it into <see cref="Sections"/>.</summary>
     private void Compose()
     {
+        // Another account's inner tab: its own usage, built only while it is shown.
+        if (SelectedAccountIndex > 0 && SelectedAccountIndex < _accountResults.Count)
+        {
+            var account = _accountResults[SelectedAccountIndex];
+            var sections = SectionBuilder.Build(account.Result, DateTimeOffset.UtcNow, _paceTolerance, _geminiGroupByVariant);
+            Reconcile([.. sections, new TextSectionVm { Value = Accounts[SelectedAccountIndex].About }]);
+            return;
+        }
+
         var target = new List<SectionVm>(_baseSections);
         if (_tokenSection is not null) target.Add(_tokenSection);
         if (_dashboardSection is not null) target.Add(_dashboardSection);
@@ -120,7 +169,7 @@ public sealed partial class VendorTabViewModel : ObservableObject
     private static IReadOnlyList<TrayPart> SessionWeek(UsageWindow session, UsageWindow weekly, DateTimeOffset now) =>
         [Part(session, now), Part(weekly, now)];
 
-    private static TrayPart Part(UsageWindow w, DateTimeOffset now)
+    internal static TrayPart Part(UsageWindow w, DateTimeOffset now)
     {
         var text = w.ResetsAt is { } r
             ? $"{w.UtilizationPct}% {SectionBuilder.ResetClock(r)} ({Core.Pacing.Countdown.Format(r, now)})"

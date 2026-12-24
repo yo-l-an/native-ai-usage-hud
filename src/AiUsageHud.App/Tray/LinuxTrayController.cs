@@ -124,7 +124,10 @@ internal sealed class LinuxTrayController : ITrayController
     private string BuildTipText()
     {
         if (_vm.Tabs.Count == 0) return "AI Usage — loading…";
-        return "AI Usage\n" + string.Join("\n", _vm.Tabs.Select(t => $"{t.Vendor.Label()}: {t.TrayLine ?? "—"}"));
+        // Other Claude accounts follow the Anthropic line, indented.
+        var lines = _vm.Tabs.SelectMany(t => new[] { $"{t.Vendor.Label()}: {t.TrayLine ?? "—"}" }
+            .Concat(t.Accounts.Where(a => !a.IsPrimary).Select(a => $"  {a.Name}: {a.Session.Text} · {a.Week.Text}")));
+        return "AI Usage\n" + string.Join("\n", lines);
     }
 
     private Color SeverityColorForActive()

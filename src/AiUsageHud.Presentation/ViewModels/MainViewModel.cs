@@ -117,6 +117,7 @@ public sealed partial class MainViewModel : ObservableObject
             {
                 var result = await _service.RefreshAsync(tab.Vendor);
                 tab.Apply(result, now, PaceTolerance);
+                await RefreshAccountsAsync(tab, result, now);
             }).ToList();
             await Task.WhenAll(work);
             TrayChanged?.Invoke(this, EventArgs.Empty);
@@ -146,8 +147,17 @@ public sealed partial class MainViewModel : ObservableObject
         var tab = Tabs[SelectedIndex];
         RefreshDetails();
         var result = await _service.RefreshAsync(tab.Vendor);
-        tab.Apply(result, DateTimeOffset.UtcNow, PaceTolerance);
+        var now = DateTimeOffset.UtcNow;
+        tab.Apply(result, now, PaceTolerance);
+        await RefreshAccountsAsync(tab, result, now);
         TrayChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>The Anthropic tab also covers every other Claude account on this machine.</summary>
+    private async Task RefreshAccountsAsync(VendorTabViewModel tab, TabResult primary, DateTimeOffset now)
+    {
+        if (tab.Vendor != VendorId.Anthropic) return;
+        tab.ApplyAccounts(await _service.RefreshClaudeAccountsAsync(primary), now);
     }
 
     // Quota refreshes feed the tray independently. Only the visible tab needs local history.

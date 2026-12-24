@@ -273,7 +273,11 @@ public sealed class WindowsTrayController : ITrayController
         else
         {
             foreach (var tab in _vm.Tabs)
+            {
                 root.Children.Add(BuildCardRow(tab));
+                foreach (var account in tab.Accounts.Where(a => !a.IsPrimary))
+                    root.Children.Add(BuildAccountRow(account));
+            }
         }
 
         return new Border
@@ -325,6 +329,32 @@ public sealed class WindowsTrayController : ITrayController
 
         return grid;
     }
+
+    /// <summary>
+    /// Another Claude account, under the Anthropic row: its instance names, indented to the vendor label,
+    /// with session and week in the same shared columns.
+    /// </summary>
+    private Control BuildAccountRow(AccountRowVm account)
+    {
+        var grid = new Grid { Margin = new Thickness(0, 0, 0, 3) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+        grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto) { SharedSizeGroup = "session" });
+        grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto) { SharedSizeGroup = "week" });
+
+        grid.Children.Add(new TextBlock
+        {
+            Text = account.Name, FontSize = 11, MaxWidth = 120,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            Margin = new Thickness(15, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+            Foreground = Res("DimBrush"),
+        });
+        AddValue(grid, account.Session.Text, 1, 1, PartBrush(account.Session));
+        AddValue(grid, account.Week.Text, 2, 1, PartBrush(account.Week));
+        return grid;
+    }
+
+    private IBrush PartBrush(TrayPart part) =>
+        part.Severity is { } sev ? new ImmutableSolidColorBrush(SeverityColor(sev)) : Res("DimBrush");
 
     private static void AddValue(Grid grid, string text, int column, int span, IBrush brush)
     {
